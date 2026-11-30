@@ -1,0 +1,8 @@
+node_modules/
+sessions/
+uploads/
+database.json
+database-backup.json
+.env
+.env.*
+*.log
