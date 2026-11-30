@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Public Chat</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; padding: 15px; font-family: Arial, sans-serif; background: #101010; color: white; }
+.container { max-width: 450px; margin: 20px auto; padding: 20px; background: #1e1e1e; border-radius: 15px; }
+h1 { color: #00bfff; text-align: center; }
+h3 { margin: 15px 0 6px; color: #00bfff; }
+input { width: 100%; padding: 12px; margin: 6px 0; border: none; border-radius: 8px; background: #333; color: white; font-size: 16px; }
+button { width: 100%; padding: 12px; margin: 6px 0; border: none; border-radius: 8px; background: #008cff; color: white; font-size: 16px; cursor: pointer; }
+button:hover { background: #006dcc; }
+button.small { width: auto; padding: 6px 12px; margin: 0 0 0 6px; font-size: 14px; }
+button.no { background: #b33; }
+.logout { background: #444; }
+#chat, #chatBox { display: none; }
+.row { display: flex; align-items: center; justify-content: space-between; padding: 8px; margin: 4px 0; background: #292929; border-radius: 8px; }
+.messages { height: 260px; overflow-y: auto; padding: 10px; margin: 10px 0; background: #292929; border-radius: 8px; }
+.msg { max-width: 80%; padding: 8px 10px; margin: 5px 0; border-radius: 10px; word-wrap: break-word; }
+.me { background: #008cff; margin-left: auto; }
+.them { background: #444; }
+.empty { color: #888; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="container">
+<h1>Public Chat</h1>
+
+<!-- LOGIN -->
+<div id="login">
+    <h2>Welcome 👋</h2>
+    <input id="username" type="text" placeholder="Enter Username">
+    <input id="password" type="password" placeholder="Enter Password (min 8)">
+    <button onclick="signup()">Create Account</button>
+    <button onclick="loginUser()">Login</button>
+</div>
+
+<!-- CHAT -->
+<div id="chat">
+    <p id="welcome"></p>
+
+    <h3>Find people</h3>
+    <input id="searchInput" type="text" placeholder="Search username..." oninput="searchUsers()">
+    <div id="searchResults"></div>
+
+    <h3>Friend requests</h3>
+    <div id="requests"></div>
+
+    <h3>Friends</h3>
+    <div id="friends"></div>
+
+    <div id="chatBox">
+        <h3 id="chatWith"></h3>
+        <div class="messages" id="messages"></div>
+        <input id="messageInput" type="text" placeholder="Write a message..." onkeydown="if(event.key==='Enter') sendMessage()">
+        <button onclick="sendMessage()">Send Message</button>
+    </div>
+
+    <button class="logout" onclick="logoutUser()">Logout</button>
+</div>
+</div>
+
+<script>
+let currentFriend = null;
+let lastCount = -1;
+let timers = [];
+
+async function api(url, method, body) {
+    const opt = { method: method || "GET", headers: { "Content-Type": "application/json" } };
+    if (body) opt.body = JSON.stringify(body);
+    const res = await fetch(url, opt);
+    let data = {};
+    try { data = await res.json(); } catch (e) {}
+    return { ok: res.ok, data: data };
+}
+
+function val(id) { return document.getElementById(id).value; }
+
+async function signup() {
+    try {
+        const r = await api("/register", "POST", { username: val("username"), password: val("password") });
+        if (!r.ok) { alert(r.data.error || "Registration failed."); return; }
+        alert("Account created! Now login.");
+    } catch (err) { alert("Server connection failed."); }
+}
+
+async function loginUser() {
+    try {
+        const r = await api("/login", "POST", { username: val("username"), password: val("password") });
+        if (!r.ok) { alert(r.data.error || "Login failed."); return; }
+        document.getElementById("login").style.display = "none";
+        document.getElementById("chat").style.display = "block";
+        document.getElementById("welcome").innerText = "Welcome, " + r.data.username;
+        loadRequests();
+        loadFriends();
+        timers.push(setInterval(loadRequests, 4000));
+        timers.push(setInterval(loadFriends, 6000));
+        timers.push(setInterval(loadMessages, 2000));
+    } catch (err) { alert("Server connection failed."); }
+}
+
+async function searchUsers() {
+    const q = val("searchInput").trim();
+    const box = document.getElementById("searchResults");
+    box.innerHTML = "";
+    if (!q) return;
+    const r = await api("/users?q=" + encodeURIComponent(q));
+    if (!r.ok) return;
+    r.data.slice(0, 5).forEach(u => {
+        const row = document.createElement("div");
+        row.className = "row";
+        const name = document.createElement("span");
+        name.textContent = u.username;
+        const btn = document.createElement("button");
+        btn.className = "small";
+        btn.textContent = "Add";
+        btn.onclick = async () => {
+            const res = await api("/requests/" + u.id, "POST");
+            alert(res.ok ? "Request sent" : (res.data.error || "Failed"));
+        };
+        row.appendChild(name);
+        row.appendChild(btn);
+        box.appendChild(row);
+    });
+}
+
+async function loadRequests() {
+    const r = await api("/requests");
+    if (!r.ok) return;
+    const box = document.getElementById("requests");
+    box.innerHTML = "";
+    if (r.data.length === 0) { box.innerHTML = '<div class="empty">No requests</div>'; return; }
+    r.data.forEach(q => {
+        const row = document.createElement("div");
+        row.className = "row";
+        const name = document.createElement("span");
+        name.textContent = q.username;
+        const right = document.createElement("span");
+        const yes = document.createElement("button");
+        yes.className = "small";
+        yes.textContent = "Accept";
+        yes.onclick = async () => { await api("/requests/" + q.id + "/accept", "POST"); loadRequests(); loadFriends(); };
+        const no = document.createElement("button");
+        no.className = "small no";
+        no.textContent = "Reject";
+        no.onclick = async () => { await api("/requests/" + q.id + "/reject", "POST"); loadRequests(); };
+        right.appendChild(yes);
+        right.appendChild(no);
+        row.appendChild(name);
+        row.appendChild(right);
+        box.appendChild(row);
+    });
+}
+
+async function loadFriends() {
+    const r = await api("/friends");
+    if (!r.ok) return;
+    const box = document.getElementById("friends");
+    box.innerHTML = "";
+    if (r.data.length === 0) { box.innerHTML = '<div class="empty">No friends yet</div>'; return; }
+    r.data.forEach(f => {
+        const row = document.createElement("div");
+        row.className = "row";
+        const name = document.createElement("span");
+        name.textContent = f.username;
+        const btn = document.createElement("button");
+        btn.className = "small";
+        btn.textContent = "Chat";
+        btn.onclick = () => openChat(f);
+        row.appendChild(name);
+        row.appendChild(btn);
+        box.appendChild(row);
+    });
+}
+
+function openChat(friend) {
+    currentFriend = friend;
+    lastCount = -1;
+    document.getElementById("chatBox").style.display = "block";
+    document.getElementById("chatWith").innerText = "Chat with " + friend.username;
+    document.getElementById("messages").innerHTML = "";
+    loadMessages();
+}
+
+async function loadMessages() {
+    if (!currentFriend) return;
+    const r = await api("/messages/" + currentFriend.id);
+    if (!r.ok) return;
+    if (r.data.length === lastCount) return;
+    lastCount = r.data.length;
+    const box = document.getElementById("messages");
+    box.innerHTML = "";
+    r.data.forEach(m => {
+        const div = document.createElement("div");
+        div.className = "msg " + (m.from === currentFriend.id ? "them" : "me");
+        div.textContent = m.text;
+        box.appendChild(div);
+    });
+    box.scrollTop = box.scrollHeight;
+}
+
+async function sendMessage() {
+    if (!currentFriend) { alert("Pehle kisi friend ko chat ke liye chuno."); return; }
+    const input = document.getElementById("messageInput");
+    const text = input.value.trim();
+    if (!text) return;
+    const r = await api("/messages/" + currentFriend.id, "POST", { text: text });
+    if (!r.ok) { alert(r.data.error || "Message failed."); return; }
+    input.value = "";
+    loadMessages();
+}
+
+async function logoutUser() {
+    try { await api("/logout", "POST"); } catch (e) {}
+    timers.forEach(clearInterval);
+    timers = [];
+    currentFriend = null;
+    document.getElementById("chatBox").style.display = "none";
+    document.getElementById("chat").style.display = "none";
+    document.getElementById("login").style.display = "block";
+}
+</script>
+</body>
+</html>
