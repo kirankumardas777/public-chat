@@ -657,23 +657,76 @@ app.get("/api/stories/:id", requireLogin, (req, res) => {
         return res.status(404).json({ error: "Story not found or expired." });
     }
 
+    if (!story.views) story.views = [];
+
     if (story.userId !== req.session.userId &&
         !story.views.includes(req.session.userId)) {
         story.views.push(req.session.userId);
         saveDB();
     }
 
+    const ownStory = story.userId === req.session.userId;
+
+    const reactions = (story.reactions || []).map(r => {
+        const user = db.users.find(u => u.id === r.userId);
+        return {
+            username: user ? user.username : "Unknown",
+            emoji: r.emoji
+        };
+    });
+
+    const viewers = ownStory
+        ? story.views.map(id => {
+            const user = db.users.find(u => u.id === id);
+            return user ? user.username : "Unknown";
+        })
+        : [];
+
     res.json({
         id: story.id,
         userId: story.userId,
         mediaUrl: "/media/" + encodeURIComponent(story.filename),
         type: story.type,
-        views: story.userId === req.session.userId
-            ? story.views.length
-            : undefined
+        views: story.views.length,
+        viewers,
+        reactions: ownStory ? reactions : []
     });
 });
+// STORY REACTIONS
+app.post("/api/stories/:id/react", requireLogin, (req, res) => {
+    const story = db.stories.find(s => s.id === req.params.id);
 
+    if (!story || new Date(story.expiresAt).getTime() <= Date.now()) {
+        return res.status(404).json({ error: "Story not found." });
+    }
+
+    const allowed = ["❤️", "😂", "😍", "😢", "🔥", "👍"];
+
+    const emoji = req.body.emoji;
+
+    if (!allowed.includes(emoji)) {
+        return res.status(400).json({ error: "Invalid reaction." });
+    }
+
+    if (!story.reactions) story.reactions = [];
+
+    const existing = story.reactions.find(
+        r => r.userId === req.session.userId
+    );
+
+    if (existing) {
+        existing.emoji = emoji;
+    } else {
+        story.reactions.push({
+            userId: req.session.userId,
+            emoji
+        });
+    }
+
+    saveDB();
+
+    res.json({ message: "Reaction saved." });
+});
 // SERVER ERROR HANDLER
 app.use((err, req, res, next) => {
     console.error("Server error:", err.message);

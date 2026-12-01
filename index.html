@@ -195,9 +195,77 @@ async function refreshAll(){await Promise.allSettled([loadFeed(),loadStories(),l
 async function loadFeed(){try{state.posts=await apiJSON("/api/posts");renderFeed(state.posts); }catch(e){$("feed").innerHTML=`<div class="empty">${esc(e.message)}</div>`}}
 function renderFeed(posts){const box=$("feed");box.innerHTML="";if(!posts.length){box.innerHTML='<div class="panel empty">No posts yet. Be the first to share something!</div>';return;}posts.forEach(p=>{const card=document.createElement("article");card.className="panel post";const own=p.userId===state.me.id;const media=p.type==="video"?`<video class="post-media" controls playsinline src="${esc(p.mediaUrl)}"></video>`:`<img class="post-media" src="${esc(p.mediaUrl)}" alt="Post media" loading="lazy">`;const comments=(p.comments||[]).map(c=>`<div class="comment"><b>${c.userId===state.me.id?"You":"Member"}</b>${esc(c.text)}</div>`).join("");card.innerHTML=`<div class="post-head">${avatarHTML({username:p.username,profilePhoto:p.profilePhoto})}<div class="meta"><strong>${esc(p.username)}</strong><span class="tiny muted">${formatTime(p.time)}</span></div>${own?'<button class="icon-btn delete-post">Delete</button>':""}</div>${media}<div class="post-caption">${esc(p.caption||"")}</div><div class="post-actions"><button class="icon-btn like-btn ${p.liked?"liked":""}">${p.liked?"♥":"♡"} ${p.likes||0}</button><span class="tiny muted">${(p.comments||[]).length} comments</span></div><div class="comments"><div class="comment-list">${comments||'<span class="tiny muted">No comments yet.</span>'}</div><form class="comment-form"><input maxlength="1000" placeholder="Write a comment…" required><button class="btn">Send</button></form></div>`;card.querySelector(".like-btn").onclick=async()=>{try{await apiJSON(`/api/posts/${encodeURIComponent(p.id)}/like`,"POST",{});loadFeed()}catch(e){alert(e.message)}};card.querySelector(".comment-form").onsubmit=async e=>{e.preventDefault();const input=e.currentTarget.querySelector("input");try{await apiJSON(`/api/posts/${encodeURIComponent(p.id)}/comments`,"POST",{text:input.value.trim()});loadFeed()}catch(err){alert(err.message)}};const del=card.querySelector(".delete-post");if(del)del.onclick=async()=>{if(!confirm("Delete this post?"))return;try{await api(`/api/posts/${encodeURIComponent(p.id)}`,{method:"DELETE"});loadFeed()}catch(e){alert(e.message)}};box.appendChild(card);});}
 function formatTime(value){if(!value)return"";const d=new Date(value);return isNaN(d)? "":d.toLocaleString();}
-async function loadStories(){try{state.stories=await apiJSON("/api/stories");renderStories()}catch(e){$("stories").innerHTML='<div class="empty">Could not load stories.</div>'}}
-function renderStories(){const box=$("stories");box.innerHTML="";const add=document.createElement("button");add.className="story add";add.innerHTML='<div class="story-ring"><div class="avatar">＋</div></div><span>Your story</span>';add.onclick=()=>navigate("create");box.appendChild(add);state.stories.forEach(s=>{const b=document.createElement("button");b.className="story";b.innerHTML=`<div class="story-ring">${avatarHTML({username:s.username})}</div><span>${esc(s.username)}</span>`;b.onclick=()=>openStory(s);box.appendChild(b)});}
-async function openStory(story){try{const details=await apiJSON(`/api/stories/${encodeURIComponent(story.id)}`);$("modalTitle").textContent=story.username+"'s story";$("modalBody").innerHTML=details.type==="video"?`<video class="modal-media" controls autoplay playsinline src="${esc(details.mediaUrl)}"></video>`:`<img class="modal-media" src="${esc(details.mediaUrl)}" alt="Story">`;$("modal").classList.remove("hidden")}catch(e){alert(e.message)}}
+function renderStories(){
+    const box=$("stories");
+    box.innerHTML="";
+
+    const mine=state.stories.filter(s=>s.userId===state.me.id);
+    const others=state.stories.filter(s=>s.userId!==state.me.id);
+
+    const add=document.createElement("button");
+    add.className="story add";
+
+    add.innerHTML=`
+        <div class="story-ring">
+            ${avatarHTML({username:state.me.username,profilePhoto:state.me.profilePhoto})}
+        </div>
+        <span>Your story</span>`;
+
+    add.onclick=()=>{
+        if(mine.length) openStory(mine[mine.length-1]);
+        else navigate("create");
+    };
+
+    box.appendChild(add);
+
+    others.forEach(s=>{
+        const b=document.createElement("button");
+        b.className="story";
+        b.innerHTML=`
+            <div class="story-ring">
+                ${avatarHTML({username:s.username})}
+            </div>
+            <span>${esc(s.username)}</span>`;
+
+        b.onclick=()=>openStory(s);
+        box.appendChild(b);
+    });
+}
+    try{
+        const details=await apiJSON(`/api/stories/${encodeURIComponent(story.id)}`);
+        $("modalTitle").textContent=story.username+"'s story";
+
+        const media=details.type==="video"
+            ? `<video class="modal-media" controls autoplay playsinline src="${esc(details.mediaUrl)}"></video>`
+            : `<img class="modal-media" src="${esc(details.mediaUrl)}" alt="Story">`;
+
+        const emojis=["❤️","😂","😍","😢","🔥","👍"];
+
+        const reactions=(details.reactions||[])
+            .map(r=>`${esc(r.username)} ${r.emoji}`).join(" · ");
+
+        $("modalBody").innerHTML=`
+            ${media}
+            <div class="panel" style="padding:12px;margin-top:10px">
+                <div>👁️ Views: ${details.views||0}</div>
+                <div style="margin:10px 0">${reactions||"No reactions yet"}</div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap">
+                    ${emojis.map(e=>`<button class="btn story-react" data-emoji="${e}">${e}</button>`).join("")}
+                </div>
+            </div>`;
+
+        document.querySelectorAll(".story-react").forEach(btn=>{
+            btn.onclick=async()=>{
+                try{
+                    await apiJSON(`/api/stories/${encodeURIComponent(story.id)}/react`,"POST",{emoji:btn.dataset.emoji});
+                    openStory(story);
+                }catch(e){alert(e.message)}
+            };
+        });
+
+        $("modal").classList.remove("hidden");
+    }catch(e){alert(e.message)}
+}
 $("modalClose").onclick=()=>{$("modal").classList.add("hidden");$("modalBody").innerHTML=""};$("modal").onclick=e=>{if(e.target===$("modal"))$("modalClose").click()};
 async function loadRequests(){try{state.requests=await apiJSON("/api/requests");renderRequests();renderHomeRequests()}catch(e){$("requestsList").innerHTML=`<div class="empty">${esc(e.message)}</div>`}}
 function renderRequests(){const box=$("requestsList");box.innerHTML="";if(!state.requests.length){box.innerHTML='<div class="empty">No pending requests.</div>';return;}state.requests.forEach(r=>{const el=document.createElement("div");el.className="person";el.innerHTML=`<div class="avatar">${esc((r.username||"U")[0].toUpperCase())}</div><div class="grow"><strong>${esc(r.username)}</strong><span class="tiny muted">Wants to connect</span></div><div class="actions"><button class="btn green">Accept</button><button class="btn danger">Reject</button></div>`;const [yes,no]=el.querySelectorAll("button");yes.onclick=()=>respondRequest(r.id,"accept");no.onclick=()=>respondRequest(r.id,"reject");box.appendChild(el);});}
