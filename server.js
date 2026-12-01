@@ -32,7 +32,7 @@ if (!fs.existsSync(SECRET_FILE)) {
 app.use(express.json({ limit: "1mb" }));
 
 app.use(session({
-    store: new FileStore({ path: SESSION_DIR }),
+    store: new FileStore({ path: SESSION_DIR, retries: 0, logFn: function () {} }),
     secret: fs.readFileSync(SECRET_FILE, "utf8"),
     resave: false,
     saveUninitialized: false,
