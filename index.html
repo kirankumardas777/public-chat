@@ -231,6 +231,7 @@ function renderStories(){
         box.appendChild(b);
     });
 }
+async function openStory(story){
     try{
         const details=await apiJSON(`/api/stories/${encodeURIComponent(story.id)}`);
         $("modalTitle").textContent=story.username+"'s story";
