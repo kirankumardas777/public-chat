@@ -60,6 +60,12 @@ function loadDB() {
     return data;
 }
 
+if (!fs.existsSync(DB_FILE)) {
+    fs.writeFileSync(DB_FILE, JSON.stringify({
+        users: [], requests: [], messages: [],
+        posts: [], likes: [], comments: [], stories: []
+    }, null, 2), { mode: 0o600 });
+}
 let db = loadDB();
 
 function saveDB() {
