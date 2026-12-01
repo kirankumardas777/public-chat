@@ -6,3 +6,5 @@ database-backup.json
 .env
 .env.*
 *.log
+database*.json
+*-before-*
